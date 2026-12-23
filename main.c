@@ -1,6 +1,6 @@
 // Mono Tag 3D para PSP (PSPSDK, C). Tag low-poly con locomocion por brazos.
-// Mano izquierda = D-pad, mano derecha = stick analogico (relativas a la camara).
-// L / R = girar camara, X = saltito, START = repetir al terminar.
+// Stick analogico = mover al mono, D-pad = mover la camara (izq/der gira, arriba/abajo inclina).
+// X = saltar, START = repetir al terminar.
 
 #include <pspkernel.h>
 #include <pspdisplay.h>
@@ -134,6 +134,7 @@ static const float mcolors[NENT][3] = {
 static Ent ents[NENT];
 static int state;        // 0 = jugando, 1 = fin
 static float timer, yaw;
+static float campitch = 0.45f;
 
 static float frand(void) { return (float)rand() / (float)RAND_MAX; }
 
@@ -150,6 +151,7 @@ static void reset(void) {
   timer = ROUND_TIME;
   state = 0;
   yaw = PI_F / 2.0f;
+  campitch = 0.45f;
 }
 
 // ---------- fisica ----------
@@ -187,33 +189,6 @@ static void collide(Ent *e, float dt) {
         e->ground = 1;
         float f = 1.0f - fminf(1.0f, 3.0f * dt);
         e->vx *= f; e->vz *= f;
-      }
-    }
-  }
-}
-
-static void relOf(float sx, float sy, float *ox, float *oz) {
-  float side = sx * REACH, fwd = -sy * REACH;
-  float c = cosf(yaw), s = sinf(yaw);
-  *ox = side * c - fwd * s;
-  *oz = -side * s - fwd * c;
-}
-
-static void updateHands(Ent *e, float inp[2][2], float dt) {
-  for (int i = 0; i < 2; i++) {
-    float ox, oz, nx, nz;
-    relOf(e->hs[i][0], e->hs[i][1], &ox, &oz);
-    relOf(inp[i][0], inp[i][1], &nx, &nz);
-    e->hs[i][0] = inp[i][0]; e->hs[i][1] = inp[i][1];
-    if (inSolid(e->x + nx, e->y + HH, e->z + nz)) {
-      float vx = -(nx - ox) / dt, vz = -(nz - oz) / dt;
-      float sp = sqrtf(vx*vx + vz*vz);
-      if (sp > 1.0f) {
-        if (sp > 13.0f) { vx = vx * 13.0f / sp; vz = vz * 13.0f / sp; sp = 13.0f; }
-        float k = fminf(1.0f, 8.0f * dt);
-        e->vx += (vx * 0.9f - e->vx) * k;
-        e->vz += (vz * 0.9f - e->vz) * k;
-        e->vy += (fminf(sp * 0.35f, 7.0f) - e->vy) * k;
       }
     }
   }
@@ -358,14 +333,8 @@ static void addEnt(Ent *e) {
     cube(e->x + fx*0.22f + rx*0.11f*s, e->y + 0.68f, e->z + fz*0.22f + rz*0.11f*s, 0.06f, 1, 1, 1);
   for (int i = 0; i < 2; i++) {
     float hx, hy, hz;
-    if (e->player) {
-      float ox, oz;
-      relOf(e->hs[i][0], e->hs[i][1], &ox, &oz);
-      hx = e->x + ox; hy = e->y + HH; hz = e->z + oz;
-    } else {
-      float s = (i == 0) ? -1.0f : 1.0f;
-      hx = e->x + rx*0.6f*s; hy = e->y - 0.3f; hz = e->z + rz*0.6f*s;
-    }
+    float s = (i == 0) ? -1.0f : 1.0f;
+    hx = e->x + rx*0.6f*s; hy = e->y - 0.3f; hz = e->z + rz*0.6f*s;
     cube(hx, hy, hz, 0.14f, r*0.6f, g*0.6f, b*0.6f);
   }
 }
@@ -413,25 +382,26 @@ int main(void) {
       timer -= dt;
       if (timer <= 0) { timer = 0; state = 1; }
       else {
-        float inp[2][2] = {{0,0},{0,0}};
-        if (pad.Buttons & PSP_CTRL_LEFT)  inp[0][0] = -1;
-        if (pad.Buttons & PSP_CTRL_RIGHT) inp[0][0] =  1;
-        if (pad.Buttons & PSP_CTRL_UP)    inp[0][1] = -1;
-        if (pad.Buttons & PSP_CTRL_DOWN)  inp[0][1] =  1;
-        inp[1][0] = stick(pad.Lx); inp[1][1] = stick(pad.Ly);
-        lim(&inp[0][0], &inp[0][1]); lim(&inp[1][0], &inp[1][1]);
-        float turn = 0;
-        if (pad.Buttons & PSP_CTRL_LTRIGGER) turn += 1;
-        if (pad.Buttons & PSP_CTRL_RTRIGGER) turn -= 1;
+        float mx = stick(pad.Lx), my = stick(pad.Ly);
+        lim(&mx, &my);
+        if (pad.Buttons & PSP_CTRL_LEFT)  yaw += 2.2f * dt;
+        if (pad.Buttons & PSP_CTRL_RIGHT) yaw -= 2.2f * dt;
+        if (pad.Buttons & PSP_CTRL_UP)    campitch -= 1.2f * dt;
+        if (pad.Buttons & PSP_CTRL_DOWN)  campitch += 1.2f * dt;
+        campitch = clampf(campitch, 0.15f, 1.2f);
         int jump = (pad.Buttons & PSP_CTRL_CROSS) != 0;
-        yaw += turn * 2.2f * dt;
 
         for (int i = 0; i < NENT; i++) {
           Ent *e = &ents[i];
           if (e->player) {
-            e->face = yaw;
-            updateHands(e, inp, dt);
-            if (jump && e->ground) e->vy = 8.0f;
+            float fwx = -sinf(yaw), fwz = -cosf(yaw);
+            float rgx = cosf(yaw),  rgz = -sinf(yaw);
+            float dx = rgx * mx + fwx * (-my), dz = rgz * mx + fwz * (-my);
+            float k = fminf(1.0f, (e->ground ? 10.0f : 3.0f) * dt);
+            e->vx += (dx * 8.5f - e->vx) * k;
+            e->vz += (dz * 8.5f - e->vz) * k;
+            if (dx*dx + dz*dz > 0.01f) e->face = atan2f(-dx, -dz);
+            if (jump && e->ground) e->vy = 9.0f;
           } else aiThink(e, dt);
           stepEnt(e, dt);
         }
@@ -459,9 +429,10 @@ int main(void) {
     // ----- dibujo -----
     Ent *p = &ents[0];
     float fx = -sinf(yaw), fz = -cosf(yaw);
-    float cx = clampf(p->x - fx * 6.0f, -19.5f, 19.5f);
-    float cz = clampf(p->z - fz * 6.0f, -19.5f, 19.5f);
-    float cy = p->y + 3.0f;
+    float dh = 7.0f * cosf(campitch);
+    float cx = clampf(p->x - fx * dh, -19.5f, 19.5f);
+    float cz = clampf(p->z - fz * dh, -19.5f, 19.5f);
+    float cy = p->y + 0.3f + 7.0f * sinf(campitch);
     float dist = sqrtf((p->x-cx)*(p->x-cx) + (p->z-cz)*(p->z-cz));
     if (dist < 0.5f) dist = 0.5f;
     float pitch = atan2f(cy - (p->y + 0.3f), dist);   // > 0 = mirando hacia abajo
