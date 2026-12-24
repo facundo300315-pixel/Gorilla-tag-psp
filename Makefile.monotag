@@ -1,4 +1,4 @@
-TARGET = MonoTag3D
+TARGET = GoriPSP
 SRC = $(lastword $(sort $(wildcard mt_*.c)))
 OBJS = $(SRC:.c=.o)
 
@@ -9,7 +9,7 @@ ASFLAGS = $(CFLAGS)
 LIBS = -lpspgum -lpspgu -lpspge -lpspdisplay -lpspctrl -lm
 
 EXTRA_TARGETS = EBOOT.PBP
-PSP_EBOOT_TITLE = Mono Tag 3D $(SRC:mt_%.c=%)
+PSP_EBOOT_TITLE = GoriPSP
 
 PSPSDK = $(shell psp-config --pspsdk-path)
 include $(PSPSDK)/lib/build.mak
